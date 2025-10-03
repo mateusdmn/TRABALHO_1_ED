@@ -1,0 +1,387 @@
+import sys
+import re
+
+# Define uma classe para cada nó da lista
+class Paciente:
+    """
+    Representa um paciente na fila. Funciona como um Nó em uma Lista Duplamente Encadeada.
+    """
+    def __init__(self, nome, idade, prioridade):
+        self.nome = nome
+        self.idade = idade
+        # 'P' para prioritário, 'N' para normal
+        self.prioridade = prioridade
+        self.proximo = None
+        self.anterior = None
+
+# Define a classe para a lista duplamente encadeada
+class FilaAtendimento:
+    """
+    Gerencia a fila de pacientes usando uma Lista Duplamente Encadeada, 
+    aplicando regras de prioridade e alternância.
+    """
+    def __init__(self, nome='Fila'):
+        self.nome = nome
+        self.inicio = None
+        self.fim = None
+        self.total_pacientes_normal = 0
+        self.total_pacientes_prioritario = 0
+        self.last_served_is_prioritario = False
+
+    # Método auxiliar para iterar a fila para fins de monitoramento de memória
+    def __iter__(self):
+        temp = self.inicio
+        while temp:
+            yield temp
+            temp = temp.proximo
+
+    def adicionar_paciente(self, nome, idade, prioridade):
+        """
+        Adiciona um paciente na fila, respeitando a prioridade.
+        Prioritários ('P' ou '2') são inseridos no início do grupo de prioritários.
+        Normais ('N' ou '1') são inseridos no final da fila.
+        """
+        prioridade_str = 'P' if prioridade.upper() in ('P', '2') else 'N'
+        novo_paciente = Paciente(nome, idade, prioridade_str)
+
+        if prioridade_str == 'P':
+            self.total_pacientes_prioritario += 1
+        else:
+            self.total_pacientes_normal += 1
+
+        if self.inicio is None:
+            self.inicio = novo_paciente
+            self.fim = novo_paciente
+            return
+
+        if prioridade_str == 'P':
+            temp = self.inicio
+            while temp and temp.prioridade == 'P':
+                temp = temp.proximo
+            
+            if temp is None:
+                self.fim.proximo = novo_paciente
+                novo_paciente.anterior = self.fim
+                self.fim = novo_paciente
+            else:
+                novo_paciente.proximo = temp
+                novo_paciente.anterior = temp.anterior
+                if temp.anterior:
+                    temp.anterior.proximo = novo_paciente
+                else: 
+                    self.inicio = novo_paciente
+                temp.anterior = novo_paciente
+        
+        else:
+            self.fim.proximo = novo_paciente
+            novo_paciente.anterior = self.fim
+            self.fim = novo_paciente
+
+    def remover_paciente(self):
+        """
+        Remove o paciente a ser atendido, aplicando a regra de alternância.
+        """
+        if self.inicio is None:
+            return "A fila está vazia. Não há pacientes para atender."
+
+        paciente_a_remover = None
+
+        proporcao_normal_por_prioritario = 0
+        if self.total_pacientes_prioritario > 0:
+            proporcao_normal_por_prioritario = self.total_pacientes_normal / self.total_pacientes_prioritario
+
+        if proporcao_normal_por_prioritario >= 7 and self.last_served_is_prioritario:
+            temp = self.inicio
+            while temp and temp.prioridade == 'P':
+                temp = temp.proximo
+            
+            if temp:
+                paciente_a_remover = temp
+                self.total_pacientes_normal -= 1
+                self.last_served_is_prioritario = False
+            else:
+                paciente_a_remover = self.inicio
+                self.total_pacientes_prioritario -= 1
+                self.last_served_is_prioritario = True
+        else:
+            paciente_a_remover = self.inicio
+            if paciente_a_remover.prioridade == 'P':
+                self.total_pacientes_prioritario -= 1
+                self.last_served_is_prioritario = True
+            else:
+                self.total_pacientes_normal -= 1
+                self.last_served_is_prioritario = False
+
+        # Desconecta o nó da lista
+        if paciente_a_remover.anterior:
+            paciente_a_remover.anterior.proximo = paciente_a_remover.proximo
+        else:
+            self.inicio = paciente_a_remover.proximo
+        
+        if paciente_a_remover.proximo:
+            paciente_a_remover.proximo.anterior = paciente_a_remover.anterior
+            proximo_a_chamar = paciente_a_remover.proximo.nome
+        else:
+            self.fim = paciente_a_remover.anterior
+            proximo_a_chamar = "Não há mais pacientes na fila."
+
+        return (f"Paciente **{paciente_a_remover.nome}** (Prioridade: {paciente_a_remover.prioridade}) atendido. "
+                f"Próximo na fila: **{proximo_a_chamar}**.")
+
+    def alterar_paciente(self, nome_antigo, novo_nome=None, nova_idade=None, nova_prioridade=None):
+        temp = self.inicio
+        while temp:
+            if temp.nome.lower() == nome_antigo.lower():
+                
+                if nova_prioridade:
+                    prioridade_antiga = temp.prioridade
+                    nova_prioridade_str = 'P' if nova_prioridade.upper() in ('P', '2') else 'N'
+                    
+                    if prioridade_antiga != nova_prioridade_str:
+                        
+                        # Aplica os novos dados ANTES de remover e reinserir (Correção de idade/nome)
+                        if novo_nome: temp.nome = novo_nome
+                        if nova_idade: temp.idade = nova_idade 
+                        
+                        # 1. Ajusta a contagem
+                        if prioridade_antiga == 'N':
+                            self.total_pacientes_normal -= 1
+                            self.total_pacientes_prioritario += 1
+                        else:
+                            self.total_pacientes_normal += 1
+                            self.total_pacientes_prioritario -= 1
+
+                        # 2. Desconecta o nó da lista atual
+                        if temp.anterior:
+                            temp.anterior.proximo = temp.proximo
+                        else:
+                            self.inicio = temp.proximo
+                        
+                        if temp.proximo:
+                            temp.proximo.anterior = temp.anterior
+                        else:
+                            self.fim = temp.anterior
+                            
+                        # 3. Reinsere com a nova prioridade e os novos dados
+                        temp.prioridade = nova_prioridade_str
+                        self.adicionar_paciente(temp.nome, temp.idade, temp.prioridade) 
+                        
+                        return f"Dados de **{nome_antigo}** (incluindo prioridade) alterados e reposicionados na fila."
+
+                # Caso a prioridade NÃO tenha mudado: Altera apenas nome e/ou idade
+                if novo_nome: temp.nome = novo_nome
+                if nova_idade: temp.idade = nova_idade
+                
+                return f"Dados do paciente **{nome_antigo}** alterados com sucesso."
+            temp = temp.proximo
+        return f"Paciente **{nome_antigo}** não encontrado."
+
+    def display(self, left_to_right=True):
+        """
+        Exibe a fila no terminal em formato gráfico ASCII.
+        """
+        print("\n" + "=" * 80)
+        if left_to_right:
+            print("Fila de Atendimento (Início -> Fim):")
+            temp = self.inicio
+            separator = " --> "
+        else:
+            print("Fila de Atendimento (Fim -> Início):")
+            temp = self.fim
+            separator = " <-- "
+
+        output = ""
+        while temp:
+            prioridade_visual = '(P)' if temp.prioridade == 'P' else '(N)'
+            output += f"[ {temp.nome} ({temp.idade}a) {prioridade_visual} ]"
+            if (left_to_right and temp.proximo) or (not left_to_right and temp.anterior):
+                output += separator
+            
+            temp = temp.proximo if left_to_right else temp.anterior
+        
+        print(output if output else "A fila está vazia.")
+        print("\n" + "-" * 80)
+        print(f"Contagem: **{self.total_pacientes_prioritario}** Prioritários | **{self.total_pacientes_normal}** Normais")
+        print("=" * 80)
+
+
+# Função para monitorar a memória utilizada
+def monitorar_memoria(fila):
+    """
+    Calcula o consumo de memória total (em bytes) do objeto FilaAtendimento
+    e de todos os objetos Paciente contidos nela.
+    """
+    # A maneira mais precisa de medir a diferença é garantir que o iterador funcione.
+    tamanho_pacientes = sum(sys.getsizeof(paciente) for paciente in fila)
+    return sys.getsizeof(fila) + tamanho_pacientes
+
+def imprimir_monitoramento(operacao, memoria_antes, memoria_depois, resultado_operacao):
+    """ Exibe as informações de monitoramento de memória no terminal. """
+    diferenca_memoria = memoria_depois - memoria_antes
+
+    print("\n" + "#" * 30)
+    print(f"Operação: **{operacao}**")
+    print(f"Resultado: {resultado_operacao}")
+    print("-" * 30)
+    print(f"Memória antes: **{memoria_antes} bytes**")
+    print(f"Memória depois: **{memoria_depois} bytes**")
+    print(f"Diferença: **{diferenca_memoria} bytes**") # Agora usa as variáveis passadas
+    print("#" * 30 + "\n")
+
+
+def carregar_dados_iniciais(fila):
+    """ Carrega os 10 pacientes iniciais para avaliação. """
+    pacientes_iniciais = [
+        ("Ana", 30, '2'), ("Bruno", 25, '1'), ("Carlos", 65, 'P'), 
+        ("Diana", 45, 'N'), ("Eduardo", 72, '2'), ("Fernanda", 33, 'N'),
+        ("Gustavo", 58, 'P'), ("Helena", 29, 'N'), ("Igor", 80, '2'),
+        ("Julia", 40, '1')
+    ]
+    print("--- Inicializando a fila com 10 pacientes (alternados) ---")
+    for nome, idade, prioridade in pacientes_iniciais:
+        memoria_antes = monitorar_memoria(fila)
+        fila.adicionar_paciente(nome, idade, prioridade)
+        memoria_depois = monitorar_memoria(fila)
+        
+        # Passa os valores calculados para a função de impressão
+        imprimir_monitoramento(f"Adicionar {nome}", memoria_antes, memoria_depois, "Sucesso")
+        
+    fila.display()
+
+
+# ==============================================================================
+# Implementação do Modo Interativo (Extra)
+# ==============================================================================
+def iniciar_modo_interativo(fila):
+    print("\n" + "=" * 50)
+    print("        MODO INTERATIVO: CONSULTÓRIO MÉDICO")
+    print("=" * 50)
+    print("Bem-vindo! Use os comandos abaixo para gerenciar a Fila de Espera.")
+    
+    def exibir_help():
+        print("\n" + "*" * 50)
+        print("          COMANDOS DISPONÍVEIS (MENU HELP)")
+        print("*" * 50)
+        print("1. **add** (Incluir um novo paciente na fila)")
+        print("   Ex: **add Maria 45 P** (Inclui Maria, 45 anos, Prioritária)")
+        print("   *Prioridade:* **P** ou **2** (Prioritário), **N** ou **1** (Normal)")
+        print("-" * 50)
+        print("2. **chamar** (Atendimento e **Remoção** do paciente da fila)") 
+        print("   Comando: **chamar**")
+        print("-" * 50)
+        print("3. **editar** (Alterar dados de um paciente existente)")
+        print("   Ex: **editar João NovoNome 40 P** (Altera o nome e a idade/prioridade de João)")
+        print("   *Dica:* Para manter um dado, repita o dado atual ou use um traço (-)")
+        print("   Ex: **editar João - - P** (Muda apenas a Prioridade de João)")
+        print("-" * 50)
+        print("4. **visualizar** (Exibe a fila na ordem de atendimento)")
+        print("   Comando: **visualizar**")
+        print("-" * 50)
+        print("5. **visualizar_inv** (Exibe a fila em ordem inversa)")
+        print("   Comando: **visualizar_inv**")
+        print("-" * 50)
+        print("6. **help** (Mostra este menu de ajuda)")
+        print("   Comando: **help**")
+        print("-" * 50)
+        print("7. **sair** (Finaliza o programa)")
+        print("   Comando: **sair**")
+        print("*" * 50 + "\n")
+        
+    exibir_help()
+
+    while True:
+        try:
+            comando = input("Consultório> ").strip().split()
+            if not comando:
+                continue
+
+            acao = comando[0].lower()
+            
+            # Comando ADD
+            if acao == 'add':
+                if len(comando) < 4:
+                    print("Erro: Comando 'add' requer Nome, Idade e Prioridade (Ex: add João 35 P).")
+                    continue
+                nome = comando[1]
+                
+                try:
+                    idade = int(comando[2]) 
+                except ValueError:
+                    print(f"Erro: O valor '{comando[2]}' não é uma idade válida. A idade deve ser um número inteiro.")
+                    continue
+
+                prioridade = comando[3]
+                
+                # Execução da lógica de adição e monitoramento
+                memoria_antes = monitorar_memoria(fila)
+                fila.adicionar_paciente(nome, idade, prioridade)
+                memoria_depois = monitorar_memoria(fila)
+                imprimir_monitoramento(f"Adicionar {nome}", memoria_antes, memoria_depois, "Paciente adicionado.")
+            
+            # Comando CHAMAR (Removida exibição simplificada e restaurado monitoramento)
+            elif acao == 'chamar':
+                memoria_antes = monitorar_memoria(fila)
+                resultado = fila.remover_paciente()
+                memoria_depois = monitorar_memoria(fila)
+                
+                # Usa a função de monitoramento padrão para mostrar o resultado e a diferença
+                imprimir_monitoramento("Atendimento/Remoção", memoria_antes, memoria_depois, resultado)
+
+
+            # Comando EDITAR
+            elif acao == 'editar': 
+                if len(comando) < 2:
+                    print("Erro: Comando 'editar' requer pelo menos o nome do paciente a ser alterado.")
+                    continue
+                
+                nome_antigo = comando[1]
+                novo_nome = comando[2] if len(comando) > 2 and comando[2] != '-' else None
+                
+                # Tratamento de Idade
+                nova_idade = None
+                if len(comando) > 3 and comando[3] != '-':
+                    try:
+                        nova_idade = int(comando[3])
+                    except ValueError:
+                        print("Erro: A idade deve ser um número inteiro ou '-'.")
+                        continue
+                        
+                nova_prioridade = comando[4] if len(comando) > 4 and comando[4] != '-' else None
+
+                memoria_antes = monitorar_memoria(fila)
+                resultado = fila.alterar_paciente(nome_antigo, novo_nome, nova_idade, nova_prioridade)
+                memoria_depois = monitorar_memoria(fila)
+                imprimir_monitoramento(f"Alterar {nome_antigo}", memoria_antes, memoria_depois, resultado)
+
+            # Comandos de Display
+            elif acao == 'visualizar': 
+                fila.display(left_to_right=True)
+            
+            elif acao == 'visualizar_inv': 
+                fila.display(left_to_right=False)
+            
+            # Outros Comandos
+            elif acao == 'sair': 
+                print("Saindo do modo interativo. O sistema está desligando...")
+                break
+            
+            elif acao == 'help':
+                exibir_help() 
+            
+            else:
+                print(f"Comando '{acao}' não reconhecido. Digite 'help' para ver os comandos.")
+
+        except Exception as e:
+            print(f"Ocorreu um erro inesperado: {e}. Tente novamente.")
+            
+# ==============================================================================
+# Execução Principal
+# ==============================================================================
+if __name__ == "__main__":
+    fila_hospitalar = FilaAtendimento()
+
+    # 1. Carrega a lista inicial obrigatória para testes
+    carregar_dados_iniciais(fila_hospitalar)
+
+    # 2. Inicia o modo interativo (Extra)
+    iniciar_modo_interativo(fila_hospitalar)
